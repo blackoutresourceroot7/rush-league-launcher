@@ -163,31 +163,31 @@ CMainMenu::CMainMenu(CGUI* pManager)
         return pItem;
     };
 
-    // Play (JOGAR) button — Figma 2310:78: left=91, top=454, w=294, h=76
-    g_pRushPlayItem = createRushButton(MENU_ITEM_QUICK_CONNECT, RUSH_BTN_PLAY, 91.0f, 454.0f, 294.0f, 76.0f);
+    // Play (JOGAR) button — new gold Figma 2310:78: center column
+    g_pRushPlayItem = createRushButton(MENU_ITEM_QUICK_CONNECT, RUSH_BTN_PLAY, 448.0f, 308.0f, 304.0f, 46.0f);
     g_pRushPlayItem->image->SetClickHandler(GUI_CALLBACK_MOUSE(&CMainMenu::OnMenuClick, this));
     m_menuItems.push_back(g_pRushPlayItem);
 
     // Resume (VOLTAR) button — shown only when ingame (ESC)
-    g_pRushResumeItem = createRushButton(MENU_ITEM_ABOUT, RUSH_BTN_RESUME, 91.0f, 454.0f, 294.0f, 76.0f);
+    g_pRushResumeItem = createRushButton(MENU_ITEM_ABOUT, RUSH_BTN_RESUME, 448.0f, 308.0f, 304.0f, 46.0f);
     g_pRushResumeItem->image->SetClickHandler(GUI_CALLBACK(&CMainMenu::OnResumeButtonClick, this));
     g_pRushResumeItem->image->SetVisible(false);
     m_menuItems.push_back(g_pRushResumeItem);
 
-    // Disconnect (DESCONECTAR) button — shown only when ingame (ESC)
-    m_pDisconnect = createRushButton(MENU_ITEM_DISCONNECT, RUSH_BTN_DISCONNECT, 91.0f, 540.0f, 294.0f, 40.0f);
-    m_pDisconnect->image->SetClickHandler(GUI_CALLBACK_MOUSE(&CMainMenu::OnMenuClick, this));
-    m_pDisconnect->image->SetVisible(false);
-
-    // Settings gear button (top-right bar) — left=1076, top=18, w=42, h=40
-    g_pRushSettingsItem = createRushButton(MENU_ITEM_SETTINGS, RUSH_BTN_SETTINGS, 1076.0f, 18.0f, 42.0f, 40.0f);
+    // Settings (CONFIGURAÇÕES) button
+    g_pRushSettingsItem = createRushButton(MENU_ITEM_SETTINGS, RUSH_BTN_SETTINGS, 448.0f, 359.0f, 304.0f, 46.0f);
     g_pRushSettingsItem->image->SetClickHandler(GUI_CALLBACK(&CMainMenu::OnSettingsButtonClick, this));
     m_menuItems.push_back(g_pRushSettingsItem);
 
-    // Quit X button (top-right bar) — left=1126, top=18, w=42, h=40
-    g_pRushQuitItem = createRushButton(MENU_ITEM_QUIT, RUSH_BTN_QUIT, 1126.0f, 18.0f, 42.0f, 40.0f);
+    // Quit (SAIR DO JOGO) button
+    g_pRushQuitItem = createRushButton(MENU_ITEM_QUIT, RUSH_BTN_QUIT, 448.0f, 410.0f, 304.0f, 46.0f);
     g_pRushQuitItem->image->SetClickHandler(GUI_CALLBACK(&CMainMenu::OnQuitButtonClick, this));
     m_menuItems.push_back(g_pRushQuitItem);
+
+    // Disconnect (DESCONECTAR) button — shown only when ingame (ESC)
+    m_pDisconnect = createRushButton(MENU_ITEM_DISCONNECT, RUSH_BTN_DISCONNECT, 448.0f, 461.0f, 304.0f, 46.0f);
+    m_pDisconnect->image->SetClickHandler(GUI_CALLBACK_MOUSE(&CMainMenu::OnMenuClick, this));
+    m_pDisconnect->image->SetVisible(false);
 
     // Submenus (keep Settings available; keep ServerBrowser hidden/disabled)
     m_ServerBrowser.SetVisible(false);
