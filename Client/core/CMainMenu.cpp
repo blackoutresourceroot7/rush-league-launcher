@@ -112,12 +112,17 @@ CMainMenu::CMainMenu(CGUI* pManager)
     m_pFiller2->SetSize(CVector2D(0.0f, 0.0f), false);
     m_pFiller2->SetVisible(false);
 
-    // Main RUSH background artwork (1200x720 scaled)
+    // Main RUSH background artwork (cover full screen — zero black bars, zero stretch)
+    float fCoverScale = std::max(fScaleX, fScaleY);
+    float fBgW = RUSH_NATIVE_X * fCoverScale;
+    float fBgH = RUSH_NATIVE_Y * fCoverScale;
+    float fBgX = (ScreenSize.fX - fBgW) * 0.5f;
+    float fBgY = (ScreenSize.fY - fBgH) * 0.5f;
     m_pBackground = reinterpret_cast<CGUIStaticImage*>(pManager->CreateStaticImage());
     m_pBackground->LoadFromFile(CORE_MTA_STATIC_BG);
     m_pBackground->SetProperty("InheritsAlpha", "False");
-    m_pBackground->SetPosition(CVector2D(static_cast<float>(m_iXOff), static_cast<float>(m_iYOff)), false);
-    m_pBackground->SetSize(CVector2D(static_cast<float>(m_iMenuSizeX), static_cast<float>(m_iMenuSizeY)), false);
+    m_pBackground->SetPosition(CVector2D(fBgX, fBgY), false);
+    m_pBackground->SetSize(CVector2D(fBgW, fBgH), false);
     m_pBackground->SetZOrderingEnabled(false);
     m_pBackground->SetAlwaysOnTop(true);
     m_pBackground->MoveToBack();
