@@ -52,6 +52,20 @@ bool CConnectManager::Connect(const char* szHost, unsigned short usPort, const c
     assert(szNick);
     assert(szPassword);
 
+    // Lock client exclusively to the official RUSH League server (localhost:22003)
+    if (stricmp(szHost, "127.0.0.1") != 0 && stricmp(szHost, "localhost") != 0)
+    {
+        CCore::GetSingleton().ShowMessageBox(_("RUSH LEAGUE"), _("Conexao permitida apenas no servidor oficial RUSH League (127.0.0.1:22003)."),
+                                             MB_BUTTON_OK | MB_ICON_WARNING);
+        return false;
+    }
+    if (usPort != 22003)
+    {
+        CCore::GetSingleton().ShowMessageBox(_("RUSH LEAGUE"), _("Porta invalida. Servidor oficial RUSH League: 127.0.0.1:22003."),
+                                             MB_BUTTON_OK | MB_ICON_WARNING);
+        return false;
+    }
+
     if (!CCore::GetSingleton().IsNetworkReady())
     {
         CCore::GetSingleton().GetLocalGUI()->GetMainMenu()->ShowNetworkNotReadyWindow();
@@ -161,38 +175,13 @@ bool CConnectManager::Connect(const char* szHost, unsigned short usPort, const c
 
 bool CConnectManager::Reconnect(const char* szHost, unsigned short usPort, const char* szPassword, bool bSave)
 {
-    // Use previous connection datum when function arguments are not set
-    unsigned int uiPort = 0;
-    CVARS_GET("host", m_strHost);
-    CVARS_GET("port", uiPort);
-    if (uiPort == 0 || uiPort > 0xFFFF)
-        uiPort = 22003;
-    m_usPort = static_cast<unsigned short>(uiPort);
-
-    // If keeping the same host & port, retrieve the password as well
-    if (!szHost || !szHost[0] || m_strHost == szHost)
-        if (usPort == 0 || m_usPort == usPort)
-            CVARS_GET("password", m_strPassword);
-
-    // Allocate a new host and nick buffer and store the strings in them
-    if (szHost && szHost[0])
-    {
-        m_strHost = szHost;
-    }
-    if (szPassword && szPassword[0])
-    {
-        m_strPassword = szPassword;
-    }
-
-    if (usPort)
-    {
-        m_usPort = usPort;
-    }
-
+    (void)szHost;
+    (void)usPort;
+    m_strHost = "127.0.0.1";
+    m_usPort = 22003;
+    m_strPassword = szPassword ? szPassword : "";
     m_bSave = bSave;
-
     m_bReconnect = true;
-
     return true;
 }
 

@@ -1,11 +1,9 @@
 /*****************************************************************************
  *
- *  PROJECT:     Multi Theft Auto v1.0
+ *  PROJECT:     RUSH League Client (MTA fork)
  *  LICENSE:     See LICENSE in the top level directory
  *  FILE:        core/CMainMenu.cpp
- *  PURPOSE:     2D Main menu graphical user interface
- *
- *  Multi Theft Auto is available from https://www.multitheftauto.com/
+ *  PURPOSE:     RUSH League 2D Main menu graphical user interface (Figma 2310:78)
  *
  *****************************************************************************/
 
@@ -15,335 +13,201 @@
 #include "CLanguageSelector.h"
 #include "CDiscordRichPresence.h"
 
-#define NATIVE_RES_X 1280.0f
-#define NATIVE_RES_Y 1024.0f
+#define RUSH_NATIVE_X 1200.0f
+#define RUSH_NATIVE_Y 720.0f
 
-#define NATIVE_BG_X 1280.0f
-#define NATIVE_BG_Y 649.0f
+#define RUSH_SERVER_HOST "127.0.0.1"
+#define RUSH_SERVER_PORT 22003
 
-#define NATIVE_LOGO_X 1058.0f
-#define NATIVE_LOGO_Y 540.0f
+#define CORE_MTA_BG_MAX_ALPHA    1.00f
+#define CORE_MTA_BG_INGAME_ALPHA 0.96f
+#define CORE_MTA_FADER           0.08f
 
-#define CORE_MTA_MENUITEMS_START_X 0.168
+#define CORE_MTA_STATIC_BG       "cgui\\images\\rush_bg.png"
+#define CORE_MTA_FILLER          "cgui\\images\\mta_filler.png"
+#define RUSH_BTN_PLAY            "cgui\\images\\rush_btn_jogar.png"
+#define RUSH_BTN_RESUME          "cgui\\images\\rush_btn_voltar.png"
+#define RUSH_BTN_DISCONNECT      "cgui\\images\\rush_btn_desconectar.png"
+#define RUSH_BTN_SETTINGS        "cgui\\images\\rush_btn_settings.png"
+#define RUSH_BTN_QUIT            "cgui\\images\\rush_btn_quit.png"
 
-#define CORE_MTA_BG_MAX_ALPHA \
-    1.00f  // ACHTUNG: Set to 1 for now due to GTA main menu showing through (no delay inserted between Entering game... and loading screen)
-#define CORE_MTA_BG_INGAME_ALPHA 0.90f
-#define CORE_MTA_FADER           0.05f  // 1/20
-#define CORE_MTA_FADER_CREDITS   0.01f
-
-#define CORE_MTA_HOVER_SCALE  1.0f
-#define CORE_MTA_NORMAL_SCALE 0.6f
-#define CORE_MTA_HOVER_ALPHA  1.0f
-#define CORE_MTA_NORMAL_ALPHA 0.6f
-
-#define CORE_MTA_HIDDEN_ALPHA   0.0f
-#define CORE_MTA_DISABLED_ALPHA 0.4f
-#define CORE_MTA_ENABLED_ALPHA  1.0f
-
-#define CORE_MTA_ANIMATION_TIME_IN  200
-#define CORE_MTA_ANIMATION_TIME_OUT 100
-#define CORE_MTA_MOVE_ANIM_TIME     600
-
-#define CORE_MTA_STATIC_BG "cgui\\images\\background.png"
-#define CORE_MTA_LOGO      "cgui\\images\\background_logo.png"
-#define CORE_MTA_FILLER    "cgui\\images\\mta_filler.png"
-#define CORE_MTA_VERSION   "cgui\\images\\version.png"
-
-static const SColor headlineColors[] = {SColorRGBA(233, 234, 106, 255), SColorRGBA(233 / 6 * 4, 234 / 6 * 4, 106 / 6 * 4, 255),
-                                        SColorRGBA(233 / 7 * 3, 234 / 7 * 3, 106 / 7 * 3, 255)};
-
-// Improve alignment with magical mystery values!
-static const int       BODGE_FACTOR_1 = -5;
-static const int       BODGE_FACTOR_2 = 5;
-static const int       BODGE_FACTOR_3 = -5;
-static const int       BODGE_FACTOR_4 = 5;
-static const CVector2D BODGE_FACTOR_5(0, -50);
-static const CVector2D BODGE_FACTOR_6(0, 100);
+// Keep button mapping simple and direct inside CMainMenu.cpp (no header change)
+static sMenuItem* g_pRushPlayItem = nullptr;
+static sMenuItem* g_pRushResumeItem = nullptr;
+static sMenuItem* g_pRushSettingsItem = nullptr;
+static sMenuItem* g_pRushQuitItem = nullptr;
 
 CMainMenu::CMainMenu(CGUI* pManager)
 {
     m_pNewsBrowser = new CNewsBrowser();
+    m_pLanguageSelector = nullptr;
+    m_pLogo = nullptr;
+    m_pLatestNews = nullptr;
+    m_pVersion = nullptr;
+    m_pMenuArea = nullptr;
+    m_pDisconnect = nullptr;
+    m_pHoveredItem = nullptr;
+    m_bMouseOverMenu = false;
+
+    for (uint i = 0; i < CORE_MTA_NEWS_ITEMS; ++i)
+    {
+        m_pNewsItemLabels[i] = nullptr;
+        m_pNewsItemShadowLabels[i] = nullptr;
+        m_pNewsItemDateLabels[i] = nullptr;
+        m_pNewsItemNEWLabels[i] = nullptr;
+    }
 
     ulPreviousTick = GetTickCount32();
-    m_pHoveredItem = NULL;
     m_iMoveStartPos = 0;
+    m_iMoveTargetPos = 0;
+    m_ulMoveStartTick = 0;
+    m_iFirstItemCentre = 0;
+    m_iSecondItemCentre = 0;
+    m_menuAX = 0;
+    m_menuAY = 0;
+    m_menuBX = 0;
+    m_menuBY = 0;
 
-    // Initialize
     m_pManager = pManager;
     m_bIsVisible = true;
     m_bIsFullyVisible = false;
-    m_bIsIngame = true;
-    //    m_bIsInSubWindow = false;
-    m_fFader = 0;
+    m_bIsIngame = false;
+    m_bFrameDelay = false;
+    m_bIsInSubWindow = false;
+    m_bHideGame = true;
+    m_fFader = 0.0f;
     m_ucFade = FADE_INVISIBLE;
     m_bCursorAlphaReset = false;
 
-    // Adjust window size to resolution
+    // Fit 1200x720 stage cleanly into any monitor resolution
     CVector2D ScreenSize = m_pManager->GetResolution();
     m_ScreenSize = ScreenSize;
 
-    int iBackgroundX = 0;
-    int iBackgroundY = 0;
-    int iBackgroundSizeX = ScreenSize.fX;
-    int iBackgroundSizeY;
+    float fScaleX = ScreenSize.fX / RUSH_NATIVE_X;
+    float fScaleY = ScreenSize.fY / RUSH_NATIVE_Y;
+    float fScale = std::min(fScaleX, fScaleY);
+    if (fScale <= 0.0f)
+        fScale = 1.0f;
 
-    // First let's work out our x and y offsets
-    if (ScreenSize.fX > ScreenSize.fY)  // If the monitor is a normal landscape one
-    {
-        float iRatioSizeY = ScreenSize.fY / NATIVE_RES_Y;
-        m_iMenuSizeX = NATIVE_RES_X * iRatioSizeY;
-        m_iMenuSizeY = ScreenSize.fY;
-        m_iXOff = (ScreenSize.fX - m_iMenuSizeX) * 0.5f;
-        m_iYOff = 0;
+    m_iMenuSizeX = static_cast<int>(RUSH_NATIVE_X * fScale);
+    m_iMenuSizeY = static_cast<int>(RUSH_NATIVE_Y * fScale);
+    m_iXOff = static_cast<int>((ScreenSize.fX - m_iMenuSizeX) * 0.5f);
+    m_iYOff = static_cast<int>((ScreenSize.fY - m_iMenuSizeY) * 0.5f);
 
-        float iRatioSizeX = ScreenSize.fX / NATIVE_RES_X;
-        iBackgroundSizeX = ScreenSize.fX;
-        iBackgroundSizeY = NATIVE_BG_Y * iRatioSizeX;
-    }
-    else  // Otherwise our monitor is in a portrait resolution, so we cant fill the background by y
-    {
-        float iRatioSizeX = ScreenSize.fX / NATIVE_RES_X;
-        m_iMenuSizeY = NATIVE_RES_Y * iRatioSizeX;
-        m_iMenuSizeX = ScreenSize.fX;
-        m_iXOff = 0;
-        m_iYOff = (ScreenSize.fY - m_iMenuSizeY) * 0.5f;
-
-        iBackgroundY = m_iYOff;
-        iBackgroundSizeX = m_iMenuSizeX;
-        iBackgroundSizeY = NATIVE_BG_Y * iRatioSizeX;
-    }
-    // First create our filler black background image, which covers the whole screen
+    // Fullscreen dark backdrop (#101010 filler)
     m_pFiller = reinterpret_cast<CGUIStaticImage*>(pManager->CreateStaticImage());
     m_pFiller->LoadFromFile(CORE_MTA_FILLER);
-    m_pFiller->SetVisible(false);
-    m_pFiller->MoveToBack();
+    m_pFiller->SetProperty("InheritsAlpha", "False");
+    m_pFiller->SetPosition(CVector2D(0.0f, 0.0f), false);
+    m_pFiller->SetSize(ScreenSize, false);
     m_pFiller->SetZOrderingEnabled(false);
     m_pFiller->SetAlwaysOnTop(true);
     m_pFiller->MoveToBack();
-    m_pFiller->SetSize(CVector2D(ScreenSize.fX, iBackgroundY), false);
-
-    // Background image
-    m_pBackground = reinterpret_cast<CGUIStaticImage*>(pManager->CreateStaticImage());
-    m_pBackground->LoadFromFile(CORE_MTA_STATIC_BG);
-    m_pBackground->SetProperty("InheritsAlpha", "False");
-    m_pBackground->SetPosition(CVector2D(iBackgroundX, iBackgroundY), false);
-    m_pBackground->SetSize(CVector2D(iBackgroundSizeX, iBackgroundSizeY), false);
-    m_pBackground->SetZOrderingEnabled(false);
-    m_pBackground->SetAlwaysOnTop(true);
-    m_pBackground->MoveToBack();
-    m_pBackground->SetAlpha(0);
-    m_pBackground->SetVisible(false);
+    m_pFiller->SetAlpha(0.0f);
+    m_pFiller->SetVisible(false);
 
     m_pFiller2 = reinterpret_cast<CGUIStaticImage*>(pManager->CreateStaticImage());
     m_pFiller2->LoadFromFile(CORE_MTA_FILLER);
+    m_pFiller2->SetPosition(CVector2D(0.0f, 0.0f), false);
+    m_pFiller2->SetSize(CVector2D(0.0f, 0.0f), false);
     m_pFiller2->SetVisible(false);
-    m_pFiller2->SetZOrderingEnabled(false);
-    m_pFiller2->SetAlwaysOnTop(true);
-    m_pFiller2->MoveToBack();
-    m_pFiller2->SetPosition(CVector2D(0, iBackgroundY + iBackgroundSizeY));
-    m_pFiller2->SetSize(ScreenSize, false);
 
+    // Main RUSH background artwork (1200x720 scaled)
+    m_pBackground = reinterpret_cast<CGUIStaticImage*>(pManager->CreateStaticImage());
+    m_pBackground->LoadFromFile(CORE_MTA_STATIC_BG);
+    m_pBackground->SetProperty("InheritsAlpha", "False");
+    m_pBackground->SetPosition(CVector2D(static_cast<float>(m_iXOff), static_cast<float>(m_iYOff)), false);
+    m_pBackground->SetSize(CVector2D(static_cast<float>(m_iMenuSizeX), static_cast<float>(m_iMenuSizeY)), false);
+    m_pBackground->SetZOrderingEnabled(false);
+    m_pBackground->SetAlwaysOnTop(true);
+    m_pBackground->MoveToBack();
+    m_pBackground->SetAlpha(0.0f);
+    m_pBackground->SetVisible(false);
+
+    // Canvas overlaid on the exact 1200x720 frame
     m_pCanvas = reinterpret_cast<CGUIScrollPane*>(pManager->CreateScrollPane());
     m_pCanvas->SetProperty("ContentPaneAutoSized", "False");
-    m_pCanvas->SetPosition(CVector2D(m_iXOff, m_iYOff), false);
-    m_pCanvas->SetSize(CVector2D(m_iMenuSizeX, m_iMenuSizeY), false);
+    m_pCanvas->SetPosition(CVector2D(static_cast<float>(m_iXOff), static_cast<float>(m_iYOff)), false);
+    m_pCanvas->SetSize(CVector2D(static_cast<float>(m_iMenuSizeX), static_cast<float>(m_iMenuSizeY)), false);
     m_pCanvas->SetZOrderingEnabled(false);
     m_pCanvas->SetAlwaysOnTop(true);
     m_pCanvas->MoveToBack();
     m_pCanvas->SetVisible(false);
 
-    // Create our MTA logo
-    CVector2D logoSize = CVector2D((NATIVE_LOGO_X / NATIVE_RES_X) * m_iMenuSizeX, (NATIVE_LOGO_Y / NATIVE_RES_Y) * m_iMenuSizeY);
-    m_pLogo = reinterpret_cast<CGUIStaticImage*>(pManager->CreateStaticImage(m_pCanvas));
-    m_pLogo->LoadFromFile(CORE_MTA_LOGO);
-    m_pLogo->SetProperty("InheritsAlpha", "False");
-    m_pLogo->SetSize(logoSize, false);
-    m_pLogo->SetPosition(CVector2D(0.5f * m_iMenuSizeX - logoSize.fX / 2, 0.365f * m_iMenuSizeY - logoSize.fY / 2), false);
-    m_pLogo->SetZOrderingEnabled(false);
+    auto createRushButton = [this, pManager, fScale](unsigned char menuType, const char* szPath, float fX, float fY, float fW, float fH) -> sMenuItem*
+    {
+        CGUIStaticImage* pImg = reinterpret_cast<CGUIStaticImage*>(pManager->CreateStaticImage(m_pCanvas));
+        pImg->LoadFromFile(szPath);
+        pImg->SetProperty("InheritsAlpha", "False");
+        pImg->SetPosition(CVector2D(fX * fScale, fY * fScale), false);
+        pImg->SetSize(CVector2D(fW * fScale, fH * fScale), false);
+        pImg->SetAlpha(0.96f);
+        pImg->SetZOrderingEnabled(false);
 
-    // Create the image showing the version number
-    m_pVersion = reinterpret_cast<CGUIStaticImage*>(pManager->CreateStaticImage());
-    m_pVersion->LoadFromFile(CORE_MTA_VERSION);
-    m_pVersion->SetParent(m_pCanvas);
-    m_pVersion->SetPosition(CVector2D(0.855f, 0.512f), true);
-    m_pVersion->SetSize(CVector2D((32 / NATIVE_RES_X) * m_iMenuSizeX, (32 / NATIVE_RES_Y) * m_iMenuSizeY), false);
-    m_pVersion->SetProperty("InheritsAlpha", "False");
+        auto* pItem = new sMenuItem();
+        pItem->menuType = menuType;
+        pItem->drawPositionX = static_cast<int>(fX * fScale);
+        pItem->drawPositionY = static_cast<int>(fY * fScale);
+        pItem->nativeSizeX = static_cast<int>(fW);
+        pItem->nativeSizeY = static_cast<int>(fH);
+        pItem->image = pImg;
+        pItem->animProgress = 0.0f;
 
-    float fBase = 0.613f;
-    float fGap = 0.043f;
-    // Our disconnect item is shown/hidden dynamically, so we store it separately
-    m_pDisconnect = CreateItem(MENU_ITEM_DISCONNECT, "menu_disconnect.png", CVector2D(0.168f, fBase + fGap * 0));
+        pImg->SetMouseEnterHandler(GUI_CALLBACK(&CMainMenu::OnMenuEnter, this));
+        pImg->SetMouseLeaveHandler(GUI_CALLBACK(&CMainMenu::OnMenuExit, this));
+        return pItem;
+    };
+
+    // Play (JOGAR) button — Figma 2310:78: left=91, top=454, w=294, h=76
+    g_pRushPlayItem = createRushButton(MENU_ITEM_QUICK_CONNECT, RUSH_BTN_PLAY, 91.0f, 454.0f, 294.0f, 76.0f);
+    g_pRushPlayItem->image->SetClickHandler(GUI_CALLBACK_MOUSE(&CMainMenu::OnMenuClick, this));
+    m_menuItems.push_back(g_pRushPlayItem);
+
+    // Resume (VOLTAR) button — shown only when ingame (ESC)
+    g_pRushResumeItem = createRushButton(MENU_ITEM_ABOUT, RUSH_BTN_RESUME, 91.0f, 454.0f, 294.0f, 76.0f);
+    g_pRushResumeItem->image->SetClickHandler(GUI_CALLBACK(&CMainMenu::OnResumeButtonClick, this));
+    g_pRushResumeItem->image->SetVisible(false);
+    m_menuItems.push_back(g_pRushResumeItem);
+
+    // Disconnect (DESCONECTAR) button — shown only when ingame (ESC)
+    m_pDisconnect = createRushButton(MENU_ITEM_DISCONNECT, RUSH_BTN_DISCONNECT, 91.0f, 540.0f, 294.0f, 40.0f);
+    m_pDisconnect->image->SetClickHandler(GUI_CALLBACK_MOUSE(&CMainMenu::OnMenuClick, this));
     m_pDisconnect->image->SetVisible(false);
 
-    // Create the menu items
-    // Filepath, Relative position, absolute native size
-    // And the font for the graphics is ?
-    int iMenuItemIndex = 0;
-    m_menuItems.push_back(CreateItem(MENU_ITEM_QUICK_CONNECT, "menu_quick_connect.png", CVector2D(0.168f, fBase + fGap * iMenuItemIndex++)));
-    m_menuItems.push_back(CreateItem(MENU_ITEM_BROWSE_SERVERS, "menu_browse_servers.png", CVector2D(0.168f, fBase + fGap * iMenuItemIndex++)));
+    // Settings gear button (top-right bar) — left=1076, top=18, w=42, h=40
+    g_pRushSettingsItem = createRushButton(MENU_ITEM_SETTINGS, RUSH_BTN_SETTINGS, 1076.0f, 18.0f, 42.0f, 40.0f);
+    g_pRushSettingsItem->image->SetClickHandler(GUI_CALLBACK(&CMainMenu::OnSettingsButtonClick, this));
+    m_menuItems.push_back(g_pRushSettingsItem);
 
-    // Only add Host Game and Map Editor if server folder exists
-    if (DirectoryExists(CalcMTASAPath("server")))
-    {
-        m_menuItems.push_back(CreateItem(MENU_ITEM_HOST_GAME, "menu_host_game.png", CVector2D(0.168f, fBase + fGap * iMenuItemIndex++)));
-        m_menuItems.push_back(CreateItem(MENU_ITEM_MAP_EDITOR, "menu_map_editor.png", CVector2D(0.168f, fBase + fGap * iMenuItemIndex++)));
-    }
+    // Quit X button (top-right bar) — left=1126, top=18, w=42, h=40
+    g_pRushQuitItem = createRushButton(MENU_ITEM_QUIT, RUSH_BTN_QUIT, 1126.0f, 18.0f, 42.0f, 40.0f);
+    g_pRushQuitItem->image->SetClickHandler(GUI_CALLBACK(&CMainMenu::OnQuitButtonClick, this));
+    m_menuItems.push_back(g_pRushQuitItem);
 
-    m_menuItems.push_back(CreateItem(MENU_ITEM_SETTINGS, "menu_settings.png", CVector2D(0.168f, fBase + fGap * iMenuItemIndex++)));
-    m_menuItems.push_back(CreateItem(MENU_ITEM_ABOUT, "menu_about.png", CVector2D(0.168f, fBase + fGap * iMenuItemIndex++)));
-    m_menuItems.push_back(CreateItem(MENU_ITEM_QUIT, "menu_quit.png", CVector2D(0.168f, fBase + fGap * iMenuItemIndex++)));
-
-    // We store the position of the top item, and the second item.  These will be useful later
-    float fFirstItemSize = m_menuItems.front()->image->GetSize(false).fY;
-    float fSecondItemSize = m_menuItems[1]->image->GetSize(false).fY;
-
-    m_iFirstItemCentre = (m_menuItems.front()->image)->GetPosition().fY + fFirstItemSize * 0.5f;
-    m_iSecondItemCentre = (m_menuItems[1]->image)->GetPosition().fY + fSecondItemSize * 0.5f;
-
-    // Store some mouse over bounding box positions
-    m_menuAX = (0.168f * m_iMenuSizeX) + m_iXOff;                                                            // Left side of the items
-    m_menuAY = m_iFirstItemCentre - fFirstItemSize * (CORE_MTA_HOVER_SCALE / CORE_MTA_NORMAL_SCALE) * 0.5f;  // Top side of the items
-    m_menuBX = m_menuAX + ((390 / NATIVE_RES_X) * m_iMenuSizeX);  // Right side of the items. We add the longest picture (browse_servers)
-    m_menuAY += BODGE_FACTOR_1;
-
-    m_pMenuArea = reinterpret_cast<CGUIStaticImage*>(pManager->CreateStaticImage(m_pCanvas));
-    m_pMenuArea->LoadFromFile(CORE_MTA_FILLER);
-    m_pMenuArea->SetPosition(CVector2D(m_menuAX - m_iXOff, m_menuAY - m_iYOff) + BODGE_FACTOR_5, false);
-    m_pMenuArea->SetSize(CVector2D(m_menuBX - m_menuAX, m_menuBY - m_menuAY) + BODGE_FACTOR_6, false);
-    m_pMenuArea->SetAlpha(0);
-    m_pMenuArea->SetZOrderingEnabled(false);
-    m_pMenuArea->SetClickHandler(GUI_CALLBACK_MOUSE(&CMainMenu::OnMenuClick, this));
-    m_pMenuArea->SetMouseEnterHandler(GUI_CALLBACK(&CMainMenu::OnMenuEnter, this));
-    m_pMenuArea->SetMouseLeaveHandler(GUI_CALLBACK(&CMainMenu::OnMenuExit, this));
-
-    m_pLatestNews = reinterpret_cast<CGUIStaticImage*>(pManager->CreateStaticImage());
-    if (!m_pLatestNews->LoadFromFile(PathJoin(g_pCore->GetLocalization()->GetLanguageDirectory(), "latest_news.png")))
-    {
-        // Load en_US if no localization is available
-        auto pLanguage = g_pLocalization->GetLanguage("en_US");
-        m_pLatestNews->LoadFromFile(PathJoin(g_pCore->GetLocalization()->GetLanguageDirectory(pLanguage), "latest_news.png"));
-    }
-    m_pLatestNews->SetParent(m_pCanvas);
-    m_pLatestNews->SetProperty("InheritsAlpha", "False");
-    CVector2D vecNativeSize;
-    m_pLatestNews->GetNativeSize(vecNativeSize);
-    float fDrawSizeX = (vecNativeSize.fX / NATIVE_RES_X) * m_iMenuSizeX;
-    float fDrawSizeY = (vecNativeSize.fY / NATIVE_RES_Y) * m_iMenuSizeY;
-    m_pLatestNews->SetSize(CVector2D(fDrawSizeX, fDrawSizeY), false);
-    float fDrawPosX = 0.83f * m_iMenuSizeX - fDrawSizeX;  // Right aligned
-    float fDrawPosY = 0.61f * m_iMenuSizeY;
-    m_pLatestNews->SetPosition(CVector2D(fDrawPosX, fDrawPosY), false);
-    m_pLatestNews->SetVisible(false);
-
-    // Create news item stuff
-    fDrawPosX -= 25;
-    fDrawPosY += fDrawSizeY + 3;
-    for (uint i = 0; i < CORE_MTA_NEWS_ITEMS; i++)
-    {
-        fDrawPosY += 20;
-        // Create our shadow and item
-        CGUILabel* pItemShadow = reinterpret_cast<CGUILabel*>(m_pManager->CreateLabel(m_pCanvas, " "));
-        CGUILabel* pItem = reinterpret_cast<CGUILabel*>(m_pManager->CreateLabel(m_pCanvas, " "));
-
-        pItem->SetFont("sans");
-        pItemShadow->SetFont("sans");
-        pItem->SetHorizontalAlign(CGUI_ALIGN_RIGHT);
-        pItemShadow->SetHorizontalAlign(CGUI_ALIGN_RIGHT);
-
-        pItem->SetSize(CVector2D(fDrawSizeX, 14), false);
-        pItemShadow->SetSize(CVector2D(fDrawSizeX, 15), false);
-
-        pItem->SetPosition(CVector2D(fDrawPosX, fDrawPosY), false);
-        pItemShadow->SetPosition(CVector2D(fDrawPosX + 1, fDrawPosY + 1), false);
-
-        pItemShadow->SetTextColor(112, 112, 112);
-
-        // Set the handlers
-        pItem->SetClickHandler(GUI_CALLBACK(&CMainMenu::OnNewsButtonClick, this));
-
-        // Store the item in the array
-        m_pNewsItemLabels[i] = pItem;
-        m_pNewsItemShadowLabels[i] = pItemShadow;
-
-        // Create our date label
-        fDrawPosY += 15;
-        CGUILabel* pItemDate = reinterpret_cast<CGUILabel*>(m_pManager->CreateLabel(m_pCanvas, " "));
-
-        pItemDate->SetFont("default-small");
-        pItemDate->SetHorizontalAlign(CGUI_ALIGN_RIGHT);
-
-        pItemDate->SetSize(CVector2D(fDrawSizeX, 13), false);
-        pItemDate->SetPosition(CVector2D(fDrawPosX, fDrawPosY), false);
-
-        m_pNewsItemDateLabels[i] = pItemDate;
-
-        // Create 'NEW' sticker
-        CGUILabel*& pLabel = m_pNewsItemNEWLabels[i];
-        pLabel = reinterpret_cast<CGUILabel*>(pManager->CreateLabel(m_pCanvas, "NEW"));
-        pLabel->SetFont("default-small");
-        pLabel->SetTextColor(255, 0, 0);
-        pLabel->AutoSize(pLabel->GetText().c_str());
-        pLabel->SetAlpha(0.7f);
-        pLabel->SetVisible(false);
-    }
-
-    m_pLogo->MoveToBack();
-
-    // Submenus
+    // Submenus (keep Settings available; keep ServerBrowser hidden/disabled)
     m_ServerBrowser.SetVisible(false);
     m_ServerInfo.Hide();
     m_Settings.SetVisible(false);
     m_Credits.SetVisible(false);
     m_pNewsBrowser->SetVisible(false);
-    m_pLanguageSelector = new CLanguageSelector(m_pCanvas);
 
-    // We're not ingame
+    // Store graphics subsystem
+    m_pGraphics = CGraphics::GetSingletonPtr();
+
+    // Ensure initial offline state
+    m_bIsIngame = true;
     SetIsIngame(false);
 
-    // Discord
+    // Discord RPC
     if (g_pCore->GetCVars()->GetValue("allow_discord_rpc", false))
     {
         auto discord = g_pCore->GetDiscord();
         if (!discord->IsDiscordRPCEnabled())
             discord->SetDiscordRPCEnabled(true);
 
-        discord->SetPresenceState(_("Main menu"), false);
+        discord->SetPresenceState("RUSH League", false);
         discord->SetPresenceStartTimestamp(0);
     }
-    // Store the pointer to the graphics subsystem
-    m_pGraphics = CGraphics::GetSingletonPtr();
-
-    // Load the server lists
-    CXMLNode* pConfig = CCore::GetSingletonPtr()->GetConfig();
-    m_ServerBrowser.LoadServerList(pConfig->FindSubNode(CONFIG_NODE_SERVER_FAV), CONFIG_FAVOURITE_LIST_TAG, m_ServerBrowser.GetFavouritesList());
-    m_ServerBrowser.LoadServerList(pConfig->FindSubNode(CONFIG_NODE_SERVER_REC), CONFIG_RECENT_LIST_TAG, m_ServerBrowser.GetRecentList());
-    m_ServerBrowser.LoadServerList(pConfig->FindSubNode(CONFIG_NODE_SERVER_HISTORY), CONFIG_HISTORY_LIST_TAG, m_ServerBrowser.GetHistoryList());
-
-    // Remove unused node
-    if (CXMLNode* pOldNode = pConfig->FindSubNode(CONFIG_NODE_SERVER_INT))
-        pConfig->DeleteSubNode(pOldNode);
-
-#ifdef CI_BUILD
-    // Add feature branch alert
-    m_pFeatureBranchAlertTexture.reset(reinterpret_cast<CGUITexture*>(m_pManager->CreateTexture()));
-    std::int32_t buffer = 0xFFFF0000;
-    m_pFeatureBranchAlertTexture->LoadFromMemory(&buffer, 1, 1);  // HACK: Load red dot
-
-    m_pFeatureBranchAlertImage.reset(reinterpret_cast<CGUIStaticImage*>(m_pManager->CreateStaticImage(m_pBackground)));
-    m_pFeatureBranchAlertImage->LoadFromTexture(m_pFeatureBranchAlertTexture.get());
-    m_pFeatureBranchAlertImage->SetPosition({0.0f, 0.0f}, false);
-    m_pFeatureBranchAlertImage->SetSize({ScreenSize.fX, 35.0f});
-
-    m_pFeatureBranchAlertLabel.reset(reinterpret_cast<CGUILabel*>(m_pManager->CreateLabel(m_pFeatureBranchAlertImage.get())));
-    m_pFeatureBranchAlertLabel->SetText(
-        _("You are using a feature-branch build! This is a test build only which cannot be used to connect to public servers!"));
-    m_pFeatureBranchAlertLabel->SetPosition({0.0f, 0.0f}, false);
-    m_pFeatureBranchAlertLabel->SetSize({ScreenSize.fX, 35.0f});
-    m_pFeatureBranchAlertLabel->SetFont("clear-normal");
-    m_pFeatureBranchAlertLabel->SetHorizontalAlign(CGUI_ALIGN_HORIZONTALCENTER);
-    m_pFeatureBranchAlertLabel->SetVerticalAlign(CGUI_ALIGN_VERTICALCENTER);
-#endif
 }
 
 CMainMenu::~CMainMenu()
@@ -368,18 +232,21 @@ CMainMenu::~CMainMenu()
     {
         if (!pItem || pItem == m_pDisconnect)
             continue;
-
         if (pItem->image)
         {
             m_pManager->DestroyElementRecursive(pItem->image);
             pItem->image = nullptr;
         }
-
         delete pItem;
     }
     m_menuItems.clear();
     m_unhoveredItems.clear();
     m_pHoveredItem = nullptr;
+
+    g_pRushPlayItem = nullptr;
+    g_pRushResumeItem = nullptr;
+    g_pRushSettingsItem = nullptr;
+    g_pRushQuitItem = nullptr;
 
     if (m_pDisconnect)
     {
@@ -388,7 +255,6 @@ CMainMenu::~CMainMenu()
             m_pManager->DestroyElementRecursive(m_pDisconnect->image);
             m_pDisconnect->image = nullptr;
         }
-
         delete m_pDisconnect;
         m_pDisconnect = nullptr;
     }
@@ -410,221 +276,56 @@ CMainMenu::~CMainMenu()
     destroyElement(m_pFiller2);
 }
 
-void CMainMenu::SetMenuVerticalPosition(int iPosY)
+void CMainMenu::SetMenuVerticalPosition(int)
 {
-    if (m_pHoveredItem)
-    {
-        m_unhoveredItems.insert(m_pHoveredItem);
-        m_pHoveredItem = NULL;
-    }
-
-    float fFirstItemSize = m_menuItems.front()->image->GetSize(false).fY;
-    int   iMoveY = iPosY - m_menuItems.front()->image->GetPosition(false).fY - fFirstItemSize * 0.5f;
-
-    std::deque<sMenuItem*>::iterator it = m_menuItems.begin();
-    for (it; it != m_menuItems.end(); it++)
-    {
-        CVector2D vOrigPos = (*it)->image->GetPosition(false);
-        (*it)->drawPositionY = (*it)->drawPositionY + iMoveY;
-        (*it)->image->SetPosition(CVector2D(vOrigPos.fX, vOrigPos.fY + iMoveY), false);
-    }
-
-    m_menuAY = m_menuAY + iMoveY;
-    m_menuBY = m_menuBY + iMoveY;
-    m_pMenuArea->SetPosition(CVector2D(m_menuAX - m_iXOff, m_menuAY - m_iYOff) + BODGE_FACTOR_5, false);
-    m_pMenuArea->SetSize(CVector2D(m_menuBX - m_menuAX, m_menuBY - m_menuAY) + BODGE_FACTOR_6, false);
+    // Fixed Figma layout — no vertical shifting
 }
 
-void CMainMenu::SetMenuUnhovered()  // Dehighlight all our items
+void CMainMenu::SetMenuUnhovered()
 {
-    if (m_bIsIngame)  // CEGUI hack
+    for (sMenuItem* pItem : m_menuItems)
     {
-        float fAlpha = m_pDisconnect->image->GetAlpha();
-        m_pDisconnect->image->SetAlpha(0.35f);
-        m_pDisconnect->image->SetAlpha(fAlpha);
-        SetItemHoverProgress(m_pDisconnect, 0, false);
+        if (pItem && pItem->image)
+            pItem->image->SetAlpha(0.96f);
     }
-    m_pHoveredItem = NULL;
-    std::deque<sMenuItem*>::iterator it = m_menuItems.begin();
-    for (it; it != m_menuItems.end(); it++)
-    {
-        SetItemHoverProgress((*it), 0, false);
-    }
+    if (m_pDisconnect && m_pDisconnect->image)
+        m_pDisconnect->image->SetAlpha(0.96f);
+    m_pHoveredItem = nullptr;
 }
 
 void CMainMenu::Update()
 {
-    if (g_pCore->GetDiagnosticDebug() == EDiagnosticDebug::JOYSTICK_0000)
-    {
-        m_pFiller->SetVisible(false);
-        m_pFiller2->SetVisible(false);
-        m_pBackground->SetVisible(false);
-        m_bHideGame = false;
-    }
-
     if (m_bFrameDelay)
     {
         m_bFrameDelay = false;
         return;
     }
 
-    // Get the game interface and the system state
     CGame*            pGame = CCore::GetSingleton().GetGame();
     SystemState::Enum systemState = pGame->GetSystemState();
 
-    m_Credits.Update();
     m_Settings.Update();
 
-    unsigned long ulCurrentTick = GetTickCount32();
-    unsigned long ulTimePassed = ulCurrentTick - ulPreviousTick;
-
     if (m_bHideGame)
-        m_pGraphics->DrawRectangle(0, 0, m_ScreenSize.fX, m_ScreenSize.fY, 0xFF000000);
-
-    if (m_bIsIngame)  // CEGUI hack
-    {
-        float fAlpha = m_pDisconnect->image->GetAlpha();
-        m_pDisconnect->image->SetAlpha(0.35f);
-        m_pDisconnect->image->SetAlpha(fAlpha);
-    }
-
-    if (m_bIsFullyVisible)
-    {
-        // Grab our cursor position
-        tagPOINT cursor;
-        GetCursorPos(&cursor);
-
-        HWND hookedWindow = CCore::GetSingleton().GetHookedWindow();
-
-        tagPOINT windowPos = {0};
-        ClientToScreen(hookedWindow, &windowPos);
-
-        CVector2D vecResolution = CCore::GetSingleton().GetGUI()->GetResolution();
-        cursor.x -= windowPos.x;
-        cursor.y -= windowPos.y;
-        if (cursor.x < 0)
-            cursor.x = 0;
-        else if (cursor.x > (long)vecResolution.fX)
-            cursor.x = (long)vecResolution.fX;
-        if (cursor.y < 0)
-            cursor.y = 0;
-        else if (cursor.y > (long)vecResolution.fY)
-            cursor.y = (long)vecResolution.fY;
-
-        // If we're within our highlight bounding box
-        if (m_bMouseOverMenu && (cursor.x > m_menuAX) && (cursor.y > m_menuAY + BODGE_FACTOR_3) && (cursor.x < m_menuBX) &&
-            (cursor.y < m_menuBY + BODGE_FACTOR_4))
-        {
-            float fHoveredIndex = ((cursor.y - m_menuAY) / (float)(m_menuBY - m_menuAY) * m_menuItems.size());
-            fHoveredIndex = Clamp<float>(0, fHoveredIndex, m_menuItems.size() - 1);
-            sMenuItem* pItem = m_menuItems[(int)floor(fHoveredIndex)];
-            int        iSizeX = (pItem->nativeSizeX / NATIVE_RES_X) * m_iMenuSizeX;
-
-            if (cursor.x < (iSizeX + m_menuAX))
-            {
-                if ((m_pHoveredItem) && (m_pHoveredItem != pItem))
-                {
-                    m_unhoveredItems.insert(m_pHoveredItem);
-                    m_pHoveredItem = pItem;
-                }
-                else
-                {
-                    m_pHoveredItem = NULL;
-                }
-                m_pHoveredItem = pItem;
-            }
-            else if (m_pHoveredItem)
-            {
-                m_unhoveredItems.insert(m_pHoveredItem);
-                m_pHoveredItem = NULL;
-            }
-
-            if (m_pHoveredItem)
-            {
-                float progress = m_pHoveredItem->animProgress + ((float)ulTimePassed / CORE_MTA_ANIMATION_TIME_IN);
-                MapRemove(m_unhoveredItems, m_pHoveredItem);
-                SetItemHoverProgress(m_pHoveredItem, progress, true);
-            }
-        }
-        else if (m_pHoveredItem)
-        {
-            m_unhoveredItems.insert(m_pHoveredItem);
-            m_pHoveredItem = NULL;
-        }
-
-        // Let's unhover our recently un-moused over items
-        std::set<sMenuItem*>::iterator it = m_unhoveredItems.begin();
-        while (it != m_unhoveredItems.end())
-        {
-            // Let's work out what the target progress should be by working out the time passed
-            // Min of 0.5 progress fixes occasional graphical glitches
-            float newProgress =
-                (*it)->animProgress - std::min(0.5f, ((float)ulTimePassed / CORE_MTA_ANIMATION_TIME_OUT) * (CORE_MTA_HOVER_ALPHA - CORE_MTA_NORMAL_ALPHA));
-            if (SetItemHoverProgress((*it), newProgress, false))
-            {
-                std::set<sMenuItem*>::iterator itToErase = it++;
-                m_unhoveredItems.erase(itToErase);
-            }
-            else
-                it++;
-        }
-    }
-
-    if (m_iMoveStartPos)
-    {
-        float fTickDifference = ulCurrentTick - m_ulMoveStartTick;
-        float fMoveTime = (fTickDifference / CORE_MTA_MOVE_ANIM_TIME);
-        fMoveTime = Clamp<float>(0, fMoveTime, 1);
-        // Use OutQuad easing to smoothen the movement
-        fMoveTime = -fMoveTime * (fMoveTime - 2);
-
-        SetMenuVerticalPosition(fMoveTime * (m_iMoveTargetPos - m_iMoveStartPos) + m_iMoveStartPos);
-        m_pDisconnect->image->SetAlpha(m_bIsIngame ? fMoveTime * CORE_MTA_NORMAL_ALPHA : (1 - fMoveTime) * CORE_MTA_NORMAL_ALPHA);
-
-        if (fMoveTime == 1)
-        {
-            m_iMoveStartPos = 0;
-            if (!m_bIsIngame)
-                m_pDisconnect->image->SetVisible(false);
-            else
-            {
-                m_menuItems.push_front(m_pDisconnect);
-
-                m_pDisconnect->image->SetVisible(true);
-
-                float fTopItemSize = m_pDisconnect->image->GetSize(false).fY;
-                float fTopItemCentre = m_pDisconnect->image->GetPosition(false).fY + fTopItemSize * 0.5f;
-                m_menuAY = fTopItemCentre - fTopItemSize * (CORE_MTA_HOVER_SCALE / CORE_MTA_NORMAL_SCALE) * 0.5f;  // Top side of the items
-                m_menuAY += BODGE_FACTOR_1;
-
-                m_pMenuArea->SetPosition(CVector2D(m_menuAX - m_iXOff, m_menuAY - m_iYOff) + BODGE_FACTOR_5, false);
-                m_pMenuArea->SetSize(CVector2D(m_menuBX - m_menuAX, m_menuBY - m_menuAY) + BODGE_FACTOR_6, false);
-            }
-        }
-    }
+        m_pGraphics->DrawRectangle(0, 0, m_ScreenSize.fX, m_ScreenSize.fY, 0xFF101010);
 
     // Fade in
     if (m_ucFade == FADE_IN)
     {
-        // Increment the fader (use the other define if we're fading to the credits)
         m_fFader += CORE_MTA_FADER;
-
         float fFadeTarget = m_bIsIngame ? CORE_MTA_BG_INGAME_ALPHA : CORE_MTA_BG_MAX_ALPHA;
+        float fClamped = Clamp<float>(0.0f, m_fFader, CORE_MTA_BG_MAX_ALPHA);
 
-        m_pFiller->SetAlpha(Clamp<float>(0.f, m_fFader, CORE_MTA_BG_MAX_ALPHA));
-        m_pFiller2->SetAlpha(Clamp<float>(0.f, m_fFader, CORE_MTA_BG_MAX_ALPHA));
-        m_pCanvas->SetAlpha(Clamp<float>(0.f, m_fFader, CORE_MTA_BG_MAX_ALPHA));
-        m_pBackground->SetAlpha(Clamp<float>(0.f, m_fFader, CORE_MTA_BG_MAX_ALPHA));
+        m_pFiller->SetAlpha(fClamped);
+        m_pCanvas->SetAlpha(fClamped);
+        m_pBackground->SetAlpha(fClamped);
 
         if (m_fFader > 0.0f)
         {
-            m_bIsVisible = true;  // Make cursor appear faster
-
+            m_bIsVisible = true;
             if (!m_bCursorAlphaReset)
             {
-                CGUI* pGUI = g_pCore->GetGUI();
-
-                if (pGUI)
+                if (CGUI* pGUI = g_pCore->GetGUI())
                 {
                     pGUI->SetCursorAlpha(1.0f);
                     m_bCursorAlphaReset = true;
@@ -632,7 +333,6 @@ void CMainMenu::Update()
             }
         }
 
-        // If the fade is complete
         if (m_fFader >= fFadeTarget)
         {
             m_ucFade = FADE_VISIBLE;
@@ -644,59 +344,42 @@ void CMainMenu::Update()
     else if (m_ucFade == FADE_OUT)
     {
         m_fFader -= CORE_MTA_FADER;
+        float fClamped = Clamp<float>(0.0f, m_fFader, CORE_MTA_BG_MAX_ALPHA);
 
-        m_pFiller->SetAlpha(Clamp(0.f, m_fFader, CORE_MTA_BG_MAX_ALPHA));
-        m_pFiller2->SetAlpha(Clamp(0.f, m_fFader, CORE_MTA_BG_MAX_ALPHA));
-        m_pCanvas->SetAlpha(Clamp(0.f, m_fFader, CORE_MTA_BG_MAX_ALPHA));
-        m_pBackground->SetAlpha(Clamp(0.f, m_fFader, CORE_MTA_BG_MAX_ALPHA));
+        m_pFiller->SetAlpha(fClamped);
+        m_pCanvas->SetAlpha(fClamped);
+        m_pBackground->SetAlpha(fClamped);
 
         if (m_fFader < 1.0f)
         {
-            m_bIsVisible = false;  // Make cursor disappear faster
+            m_bIsVisible = false;
             m_bCursorAlphaReset = false;
         }
 
-        // If the fade is complete
-        if (m_fFader <= 0)
+        if (m_fFader <= 0.0f)
         {
             m_bIsFullyVisible = false;
             m_ucFade = FADE_INVISIBLE;
             m_bIsVisible = false;
 
-            // Turn the widgets invisible
             m_pFiller->SetVisible(false);
-            m_pFiller2->SetVisible(false);
             m_pCanvas->SetVisible(false);
             m_pBackground->SetVisible(false);
         }
     }
 
-    // Force the mainmenu on if we're at GTA's mainmenu or not ingame
     if ((systemState == SystemState::GS_FRONTEND || systemState == SystemState::GS_PLAYING_GAME) && !m_bIsIngame)
     {
         if (!m_bStarted)
         {
             m_bStarted = true;
-
-            m_pNewsBrowser->CreateHeadlines();
-            GetVersionUpdater()->EnableChecking(true);
-
-            if (!g_pCore->GetCVars()->GetValue("discord_rpc_share_data_firsttime", false) && g_pCore->GetCVars()->GetValue("allow_discord_rpc", false) &&
-                !g_pCore->GetCVars()->GetValue("discord_rpc_share_data", false))
-            {
-                m_Settings.ShowRichPresenceShareDataQuestionBox();
-                CVARS_SET("discord_rpc_share_data_firsttime", true);
-            }
-            else
-                CVARS_SET("discord_rpc_share_data_firsttime", true);
+            GetVersionUpdater()->EnableChecking(false);
         }
     }
 
-    // If we're visible
     if (m_bIsVisible && systemState != SystemState::GS_INIT_PLAYING_GAME)
     {
-        // If we're at the game's mainmenu, or ingame when m_bIsIngame is true show the background
-        if (systemState == SystemState::GS_FRONTEND || systemState == SystemState::GS_PLAYING_GAME && !m_bIsIngame)
+        if (systemState == SystemState::GS_FRONTEND || (systemState == SystemState::GS_PLAYING_GAME && !m_bIsIngame))
         {
             if (m_ucFade == FADE_INVISIBLE)
                 Show(false);
@@ -714,11 +397,6 @@ void CMainMenu::Update()
     }
 
     ulPreviousTick = GetTickCount32();
-
-    // Call subdialog pulses
-    m_ServerBrowser.Update();
-    m_ServerInfo.DoPulse();
-    m_pLanguageSelector->DoPulse();
 }
 
 void CMainMenu::Show(bool bOverlay)
@@ -731,12 +409,12 @@ void CMainMenu::Hide()
     SetVisible(false);
 }
 
-// When escape key pressed and not connected, hide these windows
 void CMainMenu::OnEscapePressedOffLine()
 {
     m_ServerBrowser.SetVisible(false);
     m_Credits.SetVisible(false);
     m_pNewsBrowser->SetVisible(false);
+    m_Settings.SetVisible(false);
 }
 
 void CMainMenu::SetVisible(bool bVisible, bool bOverlay, bool bFrameDelay)
@@ -745,20 +423,16 @@ void CMainMenu::SetVisible(bool bVisible, bool bOverlay, bool bFrameDelay)
     CQuestionBox* pQuestionBox = CCore::GetSingleton().GetLocalGUI()->GetMainMenu()->GetQuestionWindow();
     pMultiplayer->DisablePadHandler(bVisible);
 
-    if ((m_ucFade == FADE_VISIBLE || m_ucFade == FADE_IN) && bVisible == false)
-    {
+    if ((m_ucFade == FADE_VISIBLE || m_ucFade == FADE_IN) && !bVisible)
         m_ucFade = FADE_OUT;
-    }
-    else if ((m_ucFade == FADE_INVISIBLE || m_ucFade == FADE_OUT) && bVisible == true)
-    {
+    else if ((m_ucFade == FADE_INVISIBLE || m_ucFade == FADE_OUT) && bVisible)
         m_ucFade = FADE_IN;
-    }
 
-    // If we're hiding, hide any subwindows we might've had (prevent escaping hiding mousecursor issue)
+    m_bFrameDelay = bFrameDelay;
+    SetMenuUnhovered();
+
     if (!bVisible)
     {
-        m_bFrameDelay = bFrameDelay;
-        SetMenuUnhovered();
         m_ServerBrowser.SetVisible(false);
         m_Settings.SetVisible(false);
         m_Credits.SetVisible(false);
@@ -769,16 +443,14 @@ void CMainMenu::SetVisible(bool bVisible, bool bOverlay, bool bFrameDelay)
             pQuestionBox->Reset();
             pQuestionBox->Hide();
         }
-        //        m_bIsInSubWindow = false;
     }
     else
     {
-        m_bFrameDelay = bFrameDelay;
-        SetMenuUnhovered();
         m_pFiller->SetVisible(true);
-        m_pFiller2->SetVisible(true);
         m_pCanvas->SetVisible(true);
         m_pBackground->SetVisible(true);
+        // Never allow server browser to show in RUSH League client
+        m_ServerBrowser.SetVisible(false);
     }
 
     m_bHideGame = !bOverlay;
@@ -791,36 +463,19 @@ bool CMainMenu::IsVisible()
 
 void CMainMenu::SetIsIngame(bool bIsIngame)
 {
-    // Save some performance by making sure we don't do all this if the new state == old
-    if (m_bIsIngame != bIsIngame)
-    {
-        m_bIsIngame = bIsIngame;
-        m_Settings.SetIsModLoaded(bIsIngame);
+    if (m_bIsIngame == bIsIngame)
+        return;
 
-        // Reset frame rate limit
-        CCore::GetSingleton().GetFPSLimiter()->Reset();
+    m_bIsIngame = bIsIngame;
+    m_Settings.SetIsModLoaded(bIsIngame);
+    CCore::GetSingleton().GetFPSLimiter()->Reset();
 
-        m_ulMoveStartTick = GetTickCount32();
-        if (bIsIngame)
-        {
-            m_iMoveTargetPos = m_iSecondItemCentre;
-        }
-        else
-        {
-            if (m_menuItems.front() == m_pDisconnect)
-                m_menuItems.pop_front();
-
-            float fTopItemSize = m_menuItems.front()->image->GetSize(false).fY;
-            float fTopItemCentre = m_menuItems.front()->image->GetPosition(false).fY + fTopItemSize * 0.5f;
-            m_menuAY = fTopItemCentre - fTopItemSize * (CORE_MTA_HOVER_SCALE / CORE_MTA_NORMAL_SCALE) * 0.5f;
-            m_menuAY += BODGE_FACTOR_1;
-
-            m_pMenuArea->SetPosition(CVector2D(m_menuAX - m_iXOff, m_menuAY - m_iYOff) + BODGE_FACTOR_5, false);
-            m_pMenuArea->SetSize(CVector2D(m_menuBX - m_menuAX, m_menuBY - m_menuAY) + BODGE_FACTOR_6, false);
-            m_iMoveTargetPos = m_iFirstItemCentre;
-        }
-        m_iMoveStartPos = m_menuAY;
-    }
+    if (g_pRushPlayItem && g_pRushPlayItem->image)
+        g_pRushPlayItem->image->SetVisible(!bIsIngame);
+    if (g_pRushResumeItem && g_pRushResumeItem->image)
+        g_pRushResumeItem->image->SetVisible(bIsIngame);
+    if (m_pDisconnect && m_pDisconnect->image)
+        m_pDisconnect->image->SetVisible(bIsIngame);
 }
 
 bool CMainMenu::GetIsIngame()
@@ -830,130 +485,68 @@ bool CMainMenu::GetIsIngame()
 
 bool CMainMenu::OnMenuEnter(CGUIElement* pElement)
 {
+    if (pElement)
+        pElement->SetAlpha(1.0f);
     m_bMouseOverMenu = true;
     return true;
 }
 
 bool CMainMenu::OnMenuExit(CGUIElement* pElement)
 {
+    if (pElement)
+        pElement->SetAlpha(0.96f);
     m_bMouseOverMenu = false;
     return true;
 }
 
 bool CMainMenu::OnMenuClick(CGUIMouseEventArgs Args)
 {
-    CGUIElement* pElement = Args.pWindow;
-
-    // Only handle all our clicks to the menu from here
-    if (!m_pHoveredItem)
+    if (Args.button != LeftButton)
         return true;
 
-    if (Args.button != LeftButton && m_pHoveredItem->menuType != MENU_ITEM_QUICK_CONNECT)
-        return true;
-
-    // For detecting startup problems
     WatchDogUserDidInteractWithMenu();
 
-    // Possible disconnect question for user
-    if (g_pCore->IsConnected())
+    CGUIElement* pElement = Args.pWindow;
+    if (g_pRushPlayItem && pElement == g_pRushPlayItem->image)
     {
-        switch (m_pHoveredItem->menuType)
-        {
-            case MENU_ITEM_HOST_GAME:
-            case MENU_ITEM_MAP_EDITOR:
-                AskUserIfHeWantsToDisconnect(m_pHoveredItem->menuType);
-                return true;
-            case MENU_ITEM_DISCONNECT:
-                if (g_pCore->GetCVars()->GetValue("ask_before_disconnect", true))
-                {
-                    AskUserIfHeWantsToDisconnect(m_pHoveredItem->menuType);
-                    return true;
-                }
-
-                break;
-            case MENU_ITEM_QUICK_CONNECT:
-                AskUserIfHeWantsToDisconnect(m_pHoveredItem->menuType);
-                return true;
-            default:
-                break;
-        }
+        return OnQuickConnectButtonClick(pElement, true);
     }
-    else if (!g_pCore->IsNetworkReady())
+    if (m_pDisconnect && pElement == m_pDisconnect->image)
     {
-        switch (m_pHoveredItem->menuType)
+        if (g_pCore->IsConnected() && g_pCore->GetCVars()->GetValue("ask_before_disconnect", true))
         {
-            // case MENU_ITEM_QUICK_CONNECT:  // We only prevent it for left click in OnQuickConnectButtonClick.
-            case MENU_ITEM_HOST_GAME:
-            case MENU_ITEM_MAP_EDITOR:
-                ShowNetworkNotReadyWindow();
-                return true;
-            default:
-                break;
-        }
-    }
-
-    switch (m_pHoveredItem->menuType)
-    {
-        case MENU_ITEM_DISCONNECT:
-            OnDisconnectButtonClick();
-            break;
-        case MENU_ITEM_QUICK_CONNECT:
-            OnQuickConnectButtonClick(pElement, Args.button == LeftButton);
-            break;
-        case MENU_ITEM_BROWSE_SERVERS:
-            OnBrowseServersButtonClick(pElement);
-            break;
-        case MENU_ITEM_HOST_GAME:
-            OnHostGameButtonClick();
-            break;
-        case MENU_ITEM_MAP_EDITOR:
-            OnEditorButtonClick();
-            break;
-        case MENU_ITEM_SETTINGS:
-            OnSettingsButtonClick(pElement);
-            break;
-        case MENU_ITEM_ABOUT:
-            OnAboutButtonClick(pElement);
-            break;
-        case MENU_ITEM_QUIT:
-            OnQuitButtonClick(pElement);
-            break;
-        default:
-            break;
-    }
-
-    return true;
-}
-
-bool CMainMenu::OnQuickConnectButtonClick(CGUIElement* pElement, bool left)
-{
-    // Return if we haven't faded in yet
-    if (m_ucFade != FADE_VISIBLE)
-        return false;
-
-    if (left)
-    {
-        if (!g_pCore->IsNetworkReady())
-        {
-            ShowNetworkNotReadyWindow();
+            AskUserIfHeWantsToDisconnect(MENU_ITEM_DISCONNECT);
             return true;
         }
-
-        g_pCore->GetConnectManager()->SetQuickConnect(true);
-        g_pCore->GetCommands()->Execute("reconnect", "");
-    }
-    else
-    {
-        m_ServerBrowser.SetVisible(true);
-        m_ServerBrowser.OnQuickConnectButtonClick();
+        return OnDisconnectButtonClick();
     }
 
     return true;
 }
 
-bool CMainMenu::OnResumeButtonClick(CGUIElement* pElement)
+bool CMainMenu::OnQuickConnectButtonClick(CGUIElement*, bool left)
 {
-    // Return if we haven't faded in yet
+    if (m_ucFade != FADE_VISIBLE || !left)
+        return false;
+
+    if (!g_pCore->IsNetworkReady())
+    {
+        ShowNetworkNotReadyWindow();
+        return true;
+    }
+
+    // Connect directly to the RUSH League localhost server (127.0.0.1:22003)
+    std::string strNick;
+    CVARS_GET("nick", strNick);
+    if (strNick.empty())
+        strNick = "Player";
+
+    g_pCore->GetConnectManager()->Connect(RUSH_SERVER_HOST, RUSH_SERVER_PORT, strNick.c_str(), "", false);
+    return true;
+}
+
+bool CMainMenu::OnResumeButtonClick(CGUIElement*)
+{
     if (m_ucFade != FADE_VISIBLE)
         return false;
 
@@ -961,19 +554,10 @@ bool CMainMenu::OnResumeButtonClick(CGUIElement* pElement)
     return true;
 }
 
-bool CMainMenu::OnBrowseServersButtonClick(CGUIElement* pElement)
+bool CMainMenu::OnBrowseServersButtonClick(CGUIElement*)
 {
-    // Return if we haven't faded in yet
-    if (m_ucFade != FADE_VISIBLE)
-        return false;
-
-    //    if ( !m_bIsInSubWindow )
-    {
-        m_ServerBrowser.SetVisible(true);
-        //        m_bIsInSubWindow = true;
-    }
-
-    return true;
+    // Disabled in RUSH League client — no server browser
+    return false;
 }
 
 void CMainMenu::HideServerInfo()
@@ -983,340 +567,116 @@ void CMainMenu::HideServerInfo()
 
 bool CMainMenu::OnDisconnectButtonClick()
 {
-    // Return if we haven't faded in yet
     if (m_ucFade != FADE_VISIBLE)
         return false;
 
-    // Send "disconnect" command to the command handler
     CCommands::GetSingleton().Execute("disconnect", "");
-
     return true;
 }
 
 bool CMainMenu::OnHostGameButtonClick()
 {
-    // Return if we haven't faded in yet
-    if (m_ucFade != FADE_VISIBLE)
-        return false;
-
-    if (!WarnIfLocalServerUnsupported())
-        return false;
-
-    // Load deathmatch, but with local play
-    CModManager::GetSingleton().RequestLoad("local");
-
-    return true;
+    return false;
 }
 
 bool CMainMenu::OnEditorButtonClick()
 {
-    // Return if we haven't faded in yet
+    return false;
+}
+
+bool CMainMenu::OnSettingsButtonClick(CGUIElement*)
+{
     if (m_ucFade != FADE_VISIBLE)
         return false;
 
-    if (!WarnIfLocalServerUnsupported())
-        return false;
-
-    // Load deathmatch, but with local play
-    CModManager::GetSingleton().RequestLoad("editor");
-
+    m_Settings.SetVisible(true);
     return true;
 }
 
-bool CMainMenu::OnSettingsButtonClick(CGUIElement* pElement)
+bool CMainMenu::OnAboutButtonClick(CGUIElement*)
 {
-    // Return if we haven't faded in yet
-    if (m_ucFade != FADE_VISIBLE)
-        return false;
-
-    //    if ( !m_bIsInSubWindow )
-    {
-        m_Settings.SetVisible(true);
-
-        // Jax: not sure why this was commented, need it here if our main-menu is set to AlwaysOnTop
-        //        m_bIsInSubWindow = true;
-    }
-
-    return true;
+    return false;
 }
 
-bool CMainMenu::OnAboutButtonClick(CGUIElement* pElement)
+bool CMainMenu::OnQuitButtonClick(CGUIElement*)
 {
-    // Return if we haven't faded in yet
     if (m_ucFade != FADE_VISIBLE)
         return false;
 
-    // Determine if we're ingame or if the background is set to static
-    // If so, show the old credits dialog
-    m_Credits.SetVisible(true);
-
-    return true;
-}
-
-bool CMainMenu::OnQuitButtonClick(CGUIElement* pElement)
-{
-    // Return if we haven't faded in yet
-    if (m_ucFade != FADE_VISIBLE)
-        return false;
-
-    // Send "exit" command to the command handler
     CCommands::GetSingleton().Execute("exit", "");
-
     return true;
 }
 
-bool CMainMenu::OnNewsButtonClick(CGUIElement* pElement)
+bool CMainMenu::OnNewsButtonClick(CGUIElement*)
 {
-    // Return if we haven't faded in yet
-    if (m_ucFade != FADE_VISIBLE)
-        return false;
+    return false;
+}
 
-    int iIndex = 0;
-    if (pElement)
-    {
-        // Calc index from color
-        CGUIColor color = dynamic_cast<CGUILabel*>(pElement)->GetTextColor();
-        for (uint i = 0; i < NUMELMS(headlineColors); i++)
-            if (color.R == headlineColors[i].R)
-                iIndex = i;
-    }
+sMenuItem* CMainMenu::CreateItem(unsigned char, const char*, CVector2D)
+{
+    return nullptr;
+}
 
-    m_pNewsBrowser->SetVisible(true);
-    m_pNewsBrowser->SwitchToTab(iIndex);
-
+bool CMainMenu::SetItemHoverProgress(sMenuItem*, float, bool)
+{
     return true;
 }
 
-sMenuItem* CMainMenu::CreateItem(unsigned char menuType, const char* szFilename, CVector2D vecRelPosition)
+void CMainMenu::SetNewsHeadline(int, const SString&, const SString&, bool)
 {
-    CGUIStaticImage* pImage = reinterpret_cast<CGUIStaticImage*>(m_pManager->CreateStaticImage());
-
-    if (!pImage->LoadFromFile(PathJoin(g_pCore->GetLocalization()->GetLanguageDirectory(), szFilename)))
-    {
-        // Load en_US if no localization is available
-        auto pLanguage = g_pLocalization->GetLanguage("en_US");
-        pImage->LoadFromFile(PathJoin(g_pCore->GetLocalization()->GetLanguageDirectory(pLanguage), szFilename));
-    }
-
-    // Make our positions absolute
-    int iPosX = vecRelPosition.fX * m_iMenuSizeX;
-    int iPosY = vecRelPosition.fY * m_iMenuSizeY;
-
-    // Make our sizes relative to the size of menu, but in absolute coordinates
-    CVector2D vecNativeSize;
-    pImage->GetNativeSize(vecNativeSize);
-    int iSizeX = (vecNativeSize.fX / NATIVE_RES_X) * m_iMenuSizeX;
-    int iSizeY = (vecNativeSize.fY / NATIVE_RES_Y) * m_iMenuSizeY;
-
-    // Mark our bounding box's bottom value.
-    m_menuBY = (iPosY + (iSizeY * CORE_MTA_HOVER_SCALE) / 2) + m_iYOff;
-    m_menuBY += BODGE_FACTOR_2;
-
-    // Reduced their size down to unhovered size.
-    iSizeX = iSizeX * CORE_MTA_NORMAL_SCALE;
-    iSizeY = iSizeY * CORE_MTA_NORMAL_SCALE;
-    // Grab our draw position from which we enlarge from
-    iPosY = iPosY - (iSizeY / 2);
-
-    pImage->SetParent(m_pCanvas);
-    pImage->SetPosition(CVector2D(iPosX, iPosY), false);
-    pImage->SetSize(CVector2D(iSizeX, iSizeY), false);
-    pImage->SetProperty("InheritsAlpha", "False");
-    pImage->SetAlpha(CORE_MTA_NORMAL_ALPHA);
-
-    sMenuItem* s = new sMenuItem();
-    s->menuType = menuType;
-    s->drawPositionX = vecRelPosition.fX * m_iMenuSizeX;
-    s->drawPositionY = vecRelPosition.fY * m_iMenuSizeY;
-    s->nativeSizeX = vecNativeSize.fX;
-    s->nativeSizeY = vecNativeSize.fY;
-    s->image = pImage;
-    return s;
-}
-
-bool CMainMenu::SetItemHoverProgress(sMenuItem* pItem, float fProgress, bool bHovering)
-{
-    fProgress = Clamp<float>(0, fProgress, 1);
-
-    pItem->animProgress = fProgress;
-
-    // Always use OutQuad for both hovering and unhovering, to avoid animation glitches.
-    fProgress = -fProgress * (fProgress - 2);
-
-    // Work out the target scale
-    float fTargetScale = (CORE_MTA_HOVER_SCALE - CORE_MTA_NORMAL_SCALE) * (fProgress) + CORE_MTA_NORMAL_SCALE;
-
-    // Work out our current progress based upon the alpha value now
-    pItem->image->SetAlpha((CORE_MTA_HOVER_ALPHA - CORE_MTA_NORMAL_ALPHA) * (fProgress) + CORE_MTA_NORMAL_ALPHA);
-
-    int iSizeX = (pItem->nativeSizeX / NATIVE_RES_X) * m_iMenuSizeX * fTargetScale;
-    int iSizeY = (pItem->nativeSizeY / NATIVE_RES_Y) * m_iMenuSizeY * fTargetScale;
-
-    // Aligned to the left horizontally, aligned to the centre vertically
-    int iPosX = pItem->drawPositionX;
-    int iPosY = (pItem->drawPositionY) - (iSizeY * 0.5);
-
-    pItem->image->SetPosition(CVector2D(iPosX, iPosY), false);
-    pItem->image->SetSize(CVector2D(iSizeX, iSizeY), false);
-
-    // Return whether the hovering has maxed out
-    return bHovering ? (pItem->animProgress >= 1.0) : (pItem->animProgress <= 0.0f);
-}
-
-void CMainMenu::SetNewsHeadline(int iIndex, const SString& strHeadline, const SString& strDate, bool bIsNew)
-{
-    if (iIndex < 0 || iIndex > 2)
-        return;
-
-    m_pLatestNews->SetVisible(true);
-
-    // Headline
-    CGUILabel* pItem = m_pNewsItemLabels[iIndex];
-    CGUILabel* pItemShadow = m_pNewsItemShadowLabels[iIndex];
-    SColor     color = headlineColors[iIndex];
-    pItem->SetTextColor(color.R, color.G, color.B);
-    pItem->SetText(strHeadline);
-    pItemShadow->SetText(strHeadline);
-
-    // Switch font if it's too big
-    if (pItem->GetSize(false).fX < pItem->GetTextExtent())
-    {
-        const char* szFontName = "default-bold-small";
-        for (char i = 0; i < CORE_MTA_NEWS_ITEMS; i++)
-        {
-            // Try default-bold-small first, if that's too big use default-small
-            m_pNewsItemLabels[i]->SetFont(szFontName);
-            m_pNewsItemShadowLabels[i]->SetFont(szFontName);
-            if (strcmp(szFontName, "default-small") && (m_pNewsItemLabels[i]->GetSize(false).fX < m_pNewsItemLabels[i]->GetTextExtent()))
-            {
-                szFontName = "default-small";
-                i = -1;
-            }
-        }
-    }
-
-    // Set our Date labels
-    CGUILabel* pItemDate = m_pNewsItemDateLabels[iIndex];
-    pItemDate->SetText(strDate);
-
-    // 'NEW' sticker
-    CGUILabel* pNewLabel = m_pNewsItemNEWLabels[iIndex];
-    pNewLabel->SetVisible(bIsNew);
-    pNewLabel->SetPosition(CVector2D(pItem->GetPosition().fX + 4, pItem->GetPosition().fY - 4));
+    // News feed disabled in RUSH League client
 }
 
 void CMainMenu::ReloadNews()
 {
-    delete m_pNewsBrowser;
-    m_pNewsBrowser = new CNewsBrowser();
-    m_pNewsBrowser->CreateHeadlines();
-    m_pNewsBrowser->SetVisible(true);
+    // News feed disabled in RUSH League client
 }
 
-/////////////////////////////////////////////////////////////
-//
-// CMainMenu::AskUserIfHeWantsToDisconnect
-//
-// Ask user if he wants to disconnect
-//
-/////////////////////////////////////////////////////////////
 void CMainMenu::AskUserIfHeWantsToDisconnect(uchar menuType)
 {
     SStringX strMessage(
-        _("This will disconnect you from the current server."
-          "\n\nAre you sure you want to disconnect?"));
+        _("Deseja realmente desconectar do servidor RUSH League?"));
     CQuestionBox* pQuestionBox = CCore::GetSingleton().GetLocalGUI()->GetMainMenu()->GetQuestionWindow();
     pQuestionBox->Reset();
-    pQuestionBox->SetTitle(_("DISCONNECT WARNING"));
+    pQuestionBox->SetTitle(_("DESCONECTAR"));
     pQuestionBox->SetMessage(strMessage);
-    pQuestionBox->SetButton(0, _("No"));
-    pQuestionBox->SetButton(1, _("Yes"));
+    pQuestionBox->SetButton(0, _("Nao"));
+    pQuestionBox->SetButton(1, _("Sim"));
     pQuestionBox->SetCallback(StaticWantsToDisconnectCallBack, (void*)menuType);
     pQuestionBox->Show();
 }
 
-/////////////////////////////////////////////////////////////
-//
-// CMainMenu::ShowNetworkNotReadyWindow
-//
-// Shows a window with information that the network module is not ready.
-//
-/////////////////////////////////////////////////////////////
 void CMainMenu::ShowNetworkNotReadyWindow()
 {
     static auto HideQuestionWindow = [](void* window, uint) { reinterpret_cast<CQuestionBox*>(window)->Hide(); };
 
     CQuestionBox& window = m_QuestionBox;
     window.Reset();
-    window.SetTitle(_("INFORMATION"));
-    window.SetMessage("\n\nThe network module is not ready.\nPlease wait a moment and try again.");
+    window.SetTitle(_("RUSH LEAGUE"));
+    window.SetMessage("\n\nO modulo de rede ainda esta iniciando.\nAguarde um instante e tente novamente.");
     window.SetButton(0, _("OK"));
     window.SetCallback(HideQuestionWindow, &window);
     window.Show();
 }
 
-/////////////////////////////////////////////////////////////
-//
-// CMainMenu::WarnIfLocalServerUnsupported
-//
-// Returns true if the local server can run on this OS.
-// Returns false and shows a dialog if unsupported (e.g. 32-bit OS).
-//
-/////////////////////////////////////////////////////////////
 bool CMainMenu::WarnIfLocalServerUnsupported()
 {
-    if (!Is64BitOS())
-    {
-        CCore::GetSingleton().ShowMessageBox(_("Error"), _("Local server is not supported on 32-bit OS, please upgrade"), MB_BUTTON_OK | MB_ICON_ERROR);
-        return false;
-    }
-
-    return true;
+    return false;
 }
 
-/////////////////////////////////////////////////////////////
-//
-// CMainMenu::StaticWantsToDisconnectCallBack
-//
-// Callback from disconnect question
-//
-/////////////////////////////////////////////////////////////
 void CMainMenu::StaticWantsToDisconnectCallBack(void* pData, uint uiButton)
 {
     CLocalGUI::GetSingleton().GetMainMenu()->WantsToDisconnectCallBack(pData, uiButton);
 }
 
-/////////////////////////////////////////////////////////////
-//
-// CMainMenu::WantsToDisconnectCallBack
-//
-// Callback from disconnect question.
-// If user says it's ok, continue with menu item selection
-//
-/////////////////////////////////////////////////////////////
 void CMainMenu::WantsToDisconnectCallBack(void* pData, uint uiButton)
 {
     CCore::GetSingleton().GetLocalGUI()->GetMainMenu()->GetQuestionWindow()->Reset();
 
     if (uiButton == 1)
     {
-        int menuType = (int)pData;
-        switch (menuType)
-        {
-            case MENU_ITEM_HOST_GAME:
-                OnHostGameButtonClick();
-                break;
-            case MENU_ITEM_MAP_EDITOR:
-                OnEditorButtonClick();
-                break;
-            case MENU_ITEM_DISCONNECT:
-                OnDisconnectButtonClick();
-                break;
-            case MENU_ITEM_QUICK_CONNECT:
-                OnQuickConnectButtonClick(nullptr, true);
-                break;
-            default:
-                break;
-        }
+        int menuType = static_cast<int>(reinterpret_cast<intptr_t>(pData));
+        if (menuType == MENU_ITEM_DISCONNECT)
+            OnDisconnectButtonClick();
     }
 }
